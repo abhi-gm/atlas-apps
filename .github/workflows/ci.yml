@@ -1,0 +1,66 @@
+name: tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        if: ${{ hashFiles('ui/package.json') != '' }}
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - if: ${{ hashFiles('ui/package.json') != '' }}
+        working-directory: ui
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run typecheck
+          npm test
+          npx playwright test
+
+  satellite:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@v7
+        if: ${{ hashFiles('satellite/pyproject.toml') != '' }}
+      - if: ${{ hashFiles('satellite/pyproject.toml') != '' }}
+        working-directory: satellite
+        run: |
+          uv sync --locked
+          uv run ruff check .
+          uv run ruff format --check .
+          uv run python -m atlas_satellite.fetch_models
+          uv run pytest
+
+  shared:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the ownership check compares with main
+          persist-credentials: false
+      - run: tracks/track0/check.sh --skip-ownership
+      - name: Only touches its own files
+        if: ${{ !cancelled() && startsWith(github.head_ref, 'feature/track') }}
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: python3 tools/check_ownership.py "$BRANCH"

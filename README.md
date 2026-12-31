@@ -5,4 +5,11 @@ Everything that talks to the Atlas server's API: web UI (chat, HUD, wall display
 - Guide for Claude Code and other coding agents: [CLAUDE.md](CLAUDE.md)
 - Roadmap: [docs/plan.md](docs/plan.md)
 
-Status: waiting on V0 (home server setup). First work here is V1.2, the chat UI.
+- Working on several tracks at once: [docs/parallel-tracks.md](docs/parallel-tracks.md)
+- What the server promises: [docs/api-contract.md](docs/api-contract.md)
+
+Status: V1 is being built. Track B is the chat page and Track E the Raspberry Pi. Both work against a fake server, so you can start without the real one:
+
+```bash
+python3 mock/atlas_mock.py      # http://127.0.0.1:8099, token: mock-token
+```
