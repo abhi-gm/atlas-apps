@@ -20,6 +20,13 @@ tracks/      one folder per parallel track: TRACK.md and check.sh
 4. Never edit a test or the fake server to make a test pass. If one looks wrong, stop and say why.
 5. You're done when `tracks/<track>/check.sh` prints `DONE`.
 
+## Python environment: conda (only `satellite/` needs it)
+The owner works in conda, not in `.venv` folders. `ui/` uses npm and needs no Python environment.
+- Before the first Python command in `satellite/`, run `echo $UV_PROJECT_ENVIRONMENT`. It must end in `envs/atlas-trackE` (or the name of the current branch).
+- Empty? Run `conda-env.sh` from the atlas-server clone, with this repo's `satellite` folder as its argument: `<atlas-server>/tools/conda-env.sh satellite`. Then ask the owner to restart Claude Code. Until then, put `UV_PROJECT_ENVIRONMENT=<the path in .claude/settings.local.json>` in front of each `uv` command and `check.sh`.
+- Run everything through `uv run ...`. Never create a `.venv`, never use `base`, and never `pip install` or `conda install` a package.
+- This is for the Mac only. The Pi and CI use plain `uv sync`.
+
 ## Rules
 - The API base URL and device token come from env/config, never committed. No hard-coded addresses. In the web page the token is typed in by the person, never a `VITE_` variable: those end up in the built files.
 - Each device (browser, phone, Pi) has its own token.
