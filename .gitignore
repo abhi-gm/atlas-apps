@@ -13,3 +13,5 @@ __pycache__/
 .ruff_cache/
 # downloaded wake word models
 models/
+# personal Claude Code settings
+.claude/settings.local.json
