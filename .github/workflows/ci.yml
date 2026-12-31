@@ -18,13 +18,23 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
+      # The tests exist before the page does. Until then only Track B's own branch runs them.
+      - id: built
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          if [ -d ui/src ] || { [ "$BRANCH" = feature/trackB ] && [ -d ui ]; }; then
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "The chat page isn't built yet, so its tests don't run."
+          fi
       - uses: actions/setup-node@v7
-        if: ${{ hashFiles('ui/package.json') != '' }}
+        if: ${{ steps.built.outputs.yes }}
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: ui/package-lock.json
-      - if: ${{ hashFiles('ui/package.json') != '' }}
+      - if: ${{ steps.built.outputs.yes }}
         working-directory: ui
         run: |
           npm ci
@@ -39,9 +49,19 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
+      # Same as above, for Track E.
+      - id: built
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          if [ -f satellite/atlas_satellite/config.py ] || { [ "$BRANCH" = feature/trackE ] && [ -d satellite ]; }; then
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "The satellite isn't built yet, so its tests don't run."
+          fi
       - uses: astral-sh/setup-uv@v7
-        if: ${{ hashFiles('satellite/pyproject.toml') != '' }}
-      - if: ${{ hashFiles('satellite/pyproject.toml') != '' }}
+        if: ${{ steps.built.outputs.yes }}
+      - if: ${{ steps.built.outputs.yes }}
         working-directory: satellite
         run: |
           uv sync --locked
