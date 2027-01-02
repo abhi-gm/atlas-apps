@@ -1,0 +1,138 @@
+/* The HUD's own look. Everything is under .hud, so the chat page at /chat never changes. */
+.hud {
+  --void: #010407;
+  --line: #63dcff; /* the one interface colour */
+  --line-dim: color-mix(in srgb, var(--line) 38%, transparent);
+  --line-faint: color-mix(in srgb, var(--line) 14%, transparent);
+  --text: #d9f6ff;
+  --text-dim: #7fb3c4;
+  --warm: #ffb356; /* JARVIS, memory, the thing being talked about. Nothing else is warm. */
+  --alert: #ff5d47; /* broken, or the microphone or camera is open */
+  --glass: color-mix(in srgb, var(--line) 5%, rgb(1 6 10 / 78%));
+  --sans: "Saira Variable", system-ui, sans-serif;
+  --mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  --gap: clamp(10px, 1.1vw, 22px);
+  --side: clamp(220px, 19vw, 380px);
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / var(--side) minmax(0, 1fr) var(--side);
+  grid-template-areas: "top top top" "left board right" "bottom bottom bottom";
+  gap: var(--gap);
+  padding: var(--gap);
+  overflow: hidden;
+  background: var(--void);
+  color: var(--text);
+  font: 400 clamp(13px, 0.85vw, 18px) / 1.45 var(--sans);
+  user-select: none;
+}
+.hud[data-look="ultron"] {
+  --line: #6f9dff;
+  --text: #e2eaff;
+  --text-dim: #8397c9;
+  --warm: #9cc2ff;
+}
+.hud *,
+.hud *::before,
+.hud *::after {
+  box-sizing: border-box;
+}
+.hud canvas.hud-scene,
+.hud-scene {
+  position: absolute !important;
+  inset: 0;
+}
+.hud-top,
+.hud-left,
+.hud-right,
+.hud-bottom,
+.hud-board {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  gap: var(--gap);
+  min-width: 0;
+  min-height: 0;
+  /* Empty space lets you grab the core behind it. */
+  pointer-events: none;
+}
+.hud-top > *,
+.hud-left > *,
+.hud-right > *,
+.hud-bottom > *,
+.hud-board > * {
+  pointer-events: auto;
+}
+.hud-top {
+  grid-area: top;
+  justify-content: space-between;
+}
+.hud-left {
+  grid-area: left;
+  flex-direction: column;
+}
+.hud-right {
+  grid-area: right;
+  flex-direction: column;
+}
+.hud-bottom {
+  grid-area: bottom;
+  justify-content: center;
+  align-items: end;
+}
+.hud-board {
+  grid-area: board;
+}
+.hud:not([data-view="board"]) .hud-board {
+  visibility: hidden;
+}
+/* The core sits in the top left corner while cards are up. */
+.hud[data-surface="hud"][data-view="board"] .hud-left {
+  padding-top: 26vh;
+}
+.hud-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+/* Asleep: a black screen, and only the overlays may draw on it. */
+.hud[data-phase="asleep"] :is(.hud-top, .hud-left, .hud-right, .hud-bottom, .hud-board) {
+  opacity: 0;
+  visibility: hidden;
+}
+.hud :is(.hud-top, .hud-left, .hud-right, .hud-bottom) {
+  transition:
+    opacity 700ms var(--ease),
+    visibility 700ms;
+}
+/* No WebGL: a still ring instead of the core. */
+.hud-flat-core {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 46vmin;
+  height: 46vmin;
+  border: 2px solid var(--line-dim);
+  border-radius: 50%;
+  box-shadow:
+    0 0 60px var(--line-faint),
+    inset 0 0 90px color-mix(in srgb, var(--warm) 30%, transparent);
+}
+.hud :focus-visible {
+  outline: 1px solid var(--line);
+  outline-offset: 2px;
+}
+@media (max-width: 1100px) {
+  .hud {
+    --side: 200px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hud * {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
+  }
+}

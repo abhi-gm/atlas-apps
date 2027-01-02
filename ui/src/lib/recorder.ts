@@ -1,6 +1,9 @@
 // One recording from the microphone. Whatever happens, every track is stopped afterwards.
 
+import { SilenceWatch } from "./silence";
+
 const LONGEST_MS = 60_000;
+const LOOK_EVERY_MS = 50;
 
 export type Recording = {
   /** Ends the recording and hands it over. Does nothing before the microphone is open. */
@@ -10,19 +13,24 @@ export type Recording = {
 };
 
 type Handlers = {
-  onOpen: () => void;
+  onOpen: (stream: MediaStream) => void;
   onDone: (audio: Blob) => void;
   onError: (error: unknown) => void;
+  /** Ends by itself after you stop talking. Hands over an empty blob if nobody said anything. */
+  untilSilence?: AudioContext;
 };
 
-export function record({ onOpen, onDone, onError }: Handlers): Recording {
+export function record({ onOpen, onDone, onError, untilSilence }: Handlers): Recording {
   let cancelled = false;
   let stream: MediaStream | undefined;
   let recorder: MediaRecorder | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let watch: ReturnType<typeof setInterval> | undefined;
+  let spoke = true;
 
   const release = () => {
     clearTimeout(timer);
+    clearInterval(watch);
     stream?.getTracks().forEach((track) => track.stop());
   };
   const send = () => {
@@ -40,16 +48,32 @@ export function record({ onOpen, onDone, onError }: Handlers): Recording {
       active.ondataavailable = (event) => chunks.push(event.data);
       active.onstop = () => {
         release();
-        if (!cancelled) onDone(new Blob(chunks, { type: active.mimeType || chunks[0]?.type }));
+        const heard = spoke ? chunks : [];
+        if (!cancelled) onDone(new Blob(heard, { type: active.mimeType || chunks[0]?.type }));
       };
       active.start();
       recorder = active;
       timer = setTimeout(send, LONGEST_MS);
-      onOpen();
+      if (untilSilence) listenForTheEnd(untilSilence, stream);
+      onOpen(stream);
     } catch (error) {
       release();
       if (!cancelled) onError(error);
     }
+  }
+  function listenForTheEnd(context: AudioContext, from: MediaStream) {
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 2048;
+    context.createMediaStreamSource(from).connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    const silence = new SilenceWatch();
+    watch = setInterval(() => {
+      analyser.getFloatTimeDomainData(samples);
+      const verdict = silence.look(samples, LOOK_EVERY_MS);
+      if (verdict === "listening") return;
+      spoke = verdict === "finished";
+      send();
+    }, LOOK_EVERY_MS);
   }
   void open();
 

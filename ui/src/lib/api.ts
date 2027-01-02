@@ -94,9 +94,11 @@ export class AtlasApi {
       signal?: AbortSignal;
       onStart?: (sessionId: string) => void;
       onDelta?: (text: string) => void;
+      /** Everything else in the stream: tool, recall, show, focus, and events we don't know yet. */
+      onEvent?: (event: string, data: Record<string, unknown>) => void;
     } = {},
   ): Promise<{ sessionId: string; messageId: string; text: string }> {
-    const { sessionId, mode = "text", signal, onStart, onDelta } = options;
+    const { sessionId, mode = "text", signal, onStart, onDelta, onEvent } = options;
     const init: RequestInit = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -132,6 +134,8 @@ export class AtlasApi {
           throw new AtlasError(String(data.code ?? "internal"), String(data.message ?? "Atlas failed."));
         } else if (event === "done") {
           return { sessionId: id, messageId, text };
+        } else {
+          onEvent?.(event, data);
         }
       }
     } catch (error) {
@@ -141,6 +145,23 @@ export class AtlasApi {
     }
     signal?.throwIfAborted();
     throw new AtlasError("connection_lost", LOST);
+  }
+
+  /** Any other route, with a JSON body if there is one. An empty answer gives undefined. */
+  async call<T = unknown>(
+    method: "GET" | "POST" | "PATCH" | "DELETE",
+    path: string,
+    body?: unknown,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    const response = await this.#request(path, {
+      method,
+      signal,
+      ...(body === undefined
+        ? {}
+        : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+    });
+    return response.status === 204 ? (undefined as T) : readJson<T>(response);
   }
 
   async #json<T>(path: string): Promise<T> {

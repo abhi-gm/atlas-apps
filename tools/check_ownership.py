@@ -3,9 +3,11 @@
 
 python3 tools/check_ownership.py            compares the current branch with origin/main
 python3 tools/check_ownership.py trackA     says which track, when the branch name doesn't
+TRACK_BASE=origin/feature/hud python3 ...   compares with another branch than origin/main
 """
 
 import configparser
+import os
 import re
 import subprocess
 import sys
@@ -45,7 +47,8 @@ def main() -> int:
     if track not in ownership:
         print(f"'{name}' isn't a track branch, nothing to check.")
         return 0
-    committed = git("diff", "--name-only", "origin/main...HEAD").splitlines()
+    base = os.environ.get("TRACK_BASE", "origin/main")
+    committed = git("diff", "--name-only", f"{base}...HEAD").splitlines()
     uncommitted = git("diff", "--name-only", "HEAD").splitlines()
     new = git("ls-files", "--others", "--exclude-standard").splitlines()
     wrong = strangers(track, sorted({*committed, *uncommitted, *new}), ownership)

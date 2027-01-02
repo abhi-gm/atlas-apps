@@ -4,7 +4,7 @@ import { answer, openChat, send, TOKEN, unique } from "./helpers";
 
 test.describe("B4 the token", () => {
   test("asks for it once and remembers it", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/chat");
     await expect(page.getByTestId("composer")).toHaveCount(0);
     await expect(page.getByTestId("token-input")).toHaveAttribute("type", "password");
     await page.getByTestId("token-input").fill(`  ${TOKEN}\n`);
@@ -15,7 +15,7 @@ test.describe("B4 the token", () => {
   });
 
   test("a wrong token is refused and not kept", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/chat");
     await page.getByTestId("token-input").fill("wrong");
     await page.getByTestId("token-save").click();
     await expect(page.getByRole("alert")).toBeVisible();
@@ -36,7 +36,7 @@ test.describe("B4 the token", () => {
   });
 
   test("signing out forgets everything on this device", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/chat");
     await page.getByTestId("token-input").fill(TOKEN);
     await page.getByTestId("token-save").click();
     await page.getByTestId("sign-out").click();
@@ -144,7 +144,7 @@ test.describe("B7 when things go wrong", () => {
   test("opening the page while Atlas is off", async ({ page }) => {
     await page.addInitScript((token) => localStorage.setItem("atlas.token", token), TOKEN);
     await page.route("**/v1/**", (route) => route.abort());
-    await page.goto("/");
+    await page.goto("/chat");
     await expect(page.getByTestId("status")).toContainText(/tailscale/i);
     await expect(page.getByTestId("token-input")).toHaveCount(0);
   });
@@ -251,7 +251,7 @@ test.describe("B10 on any screen", () => {
   });
 
   test("can be added to the home screen", async ({ page, request }) => {
-    await page.goto("/");
+    await page.goto("/chat");
     const href = await page.locator('link[rel="manifest"]').getAttribute("href");
     const manifest = await (await request.get(href ?? "/missing")).json();
     expect(manifest).toMatchObject({ name: "Atlas", display: "standalone" });

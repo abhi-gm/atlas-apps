@@ -7,13 +7,20 @@ type Options = {
   /** True while there's sound playing or waiting. */
   onSpeaking: (speaking: boolean) => void;
   onError: (error: unknown) => void;
+  /** Where the sound goes. The speakers, unless someone wants to measure it on the way. */
+  output?: AudioNode;
+  /** The sentence being said now. */
+  onSentence?: (text: string) => void;
 };
+
+type Line = { text: string; before: (() => void)[] };
 
 export class Speech {
   #options: Options;
   #cutter = new SentenceCutter();
-  #queue: string[] = [];
-  #next: Promise<AudioBuffer> | null = null;
+  #queue: Line[] = [];
+  #marks: (() => void)[] = [];
+  #next: { line: Line; sound: Promise<AudioBuffer> } | null = null;
   #source: AudioBufferSourceNode | null = null;
   #abort = new AbortController();
   #running = false;
@@ -28,6 +35,14 @@ export class Speech {
 
   finish(): void {
     this.#say(this.#cutter.flush());
+    if (!this.#running) this.#runMarks();
+  }
+
+  /** Runs `action` when the voice gets here: just before the next words that are fed in. */
+  mark(action: () => void): void {
+    if (this.#abort.signal.aborted) return;
+    this.#say(this.#cutter.flush());
+    this.#marks.push(action);
   }
 
   /** Stops the sound, drops pending requests and forgets the queue, for good. */
@@ -35,6 +50,7 @@ export class Speech {
     if (this.#abort.signal.aborted) return;
     this.#abort.abort();
     this.#queue = [];
+    this.#marks = [];
     this.#next = null;
     this.#source?.stop();
     this.#options.onSpeaking(false);
@@ -42,7 +58,10 @@ export class Speech {
 
   #say(sentences: string[]): void {
     if (this.#abort.signal.aborted || !sentences.length) return;
-    this.#queue.push(...sentences);
+    for (const text of sentences) {
+      this.#queue.push({ text, before: this.#marks });
+      this.#marks = [];
+    }
     if (this.#running) this.#fetch();
     else void this.#run();
   }
@@ -50,11 +69,14 @@ export class Speech {
   /** One request at a time, and never more than one sentence ahead of the sound. */
   #fetch(): void {
     if (this.#next) return;
-    const text = this.#queue.shift();
-    if (text === undefined) return;
+    const line = this.#queue.shift();
+    if (!line) return;
     const { context, synthesize } = this.#options;
-    this.#next = synthesize(text, this.#abort.signal).then((data) => context.decodeAudioData(data));
-    this.#next.catch(() => {}); // handled when its turn comes
+    const sound = synthesize(line.text, this.#abort.signal).then((data) =>
+      context.decodeAudioData(data),
+    );
+    sound.catch(() => {}); // handled when its turn comes
+    this.#next = { line, sound };
   }
 
   async #run(): Promise<void> {
@@ -63,10 +85,13 @@ export class Speech {
     this.#options.onSpeaking(true);
     try {
       for (this.#fetch(); this.#next; this.#fetch()) {
-        const sound = await this.#next;
+        const { line } = this.#next;
+        const sound = await this.#next.sound;
         if (signal.aborted) return;
         this.#next = null;
         this.#fetch();
+        for (const action of line.before) action();
+        this.#options.onSentence?.(line.text);
         await this.#play(sound);
         if (signal.aborted) return;
       }
@@ -77,15 +102,21 @@ export class Speech {
       return;
     }
     this.#running = false;
+    this.#runMarks();
     this.#options.onSpeaking(false);
   }
 
+  /** Marks with no words after them. */
+  #runMarks(): void {
+    for (const action of this.#marks.splice(0)) action();
+  }
+
   #play(sound: AudioBuffer): Promise<void> {
-    const { context } = this.#options;
+    const { context, output = context.destination } = this.#options;
     return new Promise((resolve) => {
       const source = context.createBufferSource();
       source.buffer = sound;
-      source.connect(context.destination);
+      source.connect(output);
       source.onended = () => resolve();
       this.#source = source;
       source.start();

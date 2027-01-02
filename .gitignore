@@ -15,3 +15,7 @@ __pycache__/
 models/
 # personal Claude Code settings
 .claude/settings.local.json
+# pictures from `npm run look`
+ui/shots/
+# the hand tracking model, fetched by ui/hand-model.ts
+ui/public/hand/

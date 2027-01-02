@@ -4,7 +4,7 @@ export const TOKEN = "mock-token";
 export const unique = (text: string) => `${text} ${Math.random().toString(36).slice(2, 8)}`;
 
 /** Opens the page as a device that already has its token. */
-export async function openChat(page: Page, path = "/"): Promise<void> {
+export async function openChat(page: Page, path = "/chat"): Promise<void> {
   await page.addInitScript((token) => localStorage.setItem("atlas.token", token), TOKEN);
   await page.goto(path);
   await expect(page.getByTestId("composer")).toBeVisible();

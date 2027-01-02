@@ -1,13 +1,16 @@
 import { defineConfig, devices } from "@playwright/test";
+import { ports } from "./ports.ts";
 
-const MOCK_PORT = 8098;
-const UI_PORT = 4174;
+const MOCK_PORT = ports.mock;
+const UI_PORT = ports.page;
 
 // The tests use the built page, with the real security policy, against the fake Atlas server.
 export default defineConfig({
   testDir: "tests/e2e",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
+  // Six windows test at the same time on one laptop.
+  workers: process.env.CI ? undefined : 3,
   retries: 0,
   timeout: 20_000,
   expect: { timeout: 7_000 },
