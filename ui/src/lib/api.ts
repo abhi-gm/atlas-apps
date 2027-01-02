@@ -59,20 +59,48 @@ export class AtlasApi {
     await this.#request(`/v1/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE" });
   }
 
+  /** The words in a recording. Empty for silence. */
+  async transcribe(audio: Blob, signal?: AbortSignal): Promise<string> {
+    const response = await this.#request("/v1/voice/stt", {
+      method: "POST",
+      headers: { "Content-Type": audio.type },
+      body: audio,
+      signal,
+    });
+    return (await readJson<{ text: string }>(response)).text;
+  }
+
+  /** Speech for one sentence, as a WAV file. */
+  async speak(text: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+    const response = await this.#request("/v1/voice/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+      signal,
+    });
+    try {
+      return await response.arrayBuffer();
+    } catch {
+      signal?.throwIfAborted();
+      throw new AtlasError("connection_lost", "The connection to Atlas was lost.");
+    }
+  }
+
   async chat(
     message: string,
     options: {
       sessionId?: string;
+      mode?: "text" | "voice";
       signal?: AbortSignal;
       onStart?: (sessionId: string) => void;
       onDelta?: (text: string) => void;
     } = {},
   ): Promise<{ sessionId: string; messageId: string; text: string }> {
-    const { sessionId, signal, onStart, onDelta } = options;
+    const { sessionId, mode = "text", signal, onStart, onDelta } = options;
     const init: RequestInit = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message, session_id: sessionId, mode: "text" }),
+      body: JSON.stringify({ message, session_id: sessionId, mode }),
       signal,
     };
     let response: Response;
@@ -116,12 +144,7 @@ export class AtlasApi {
   }
 
   async #json<T>(path: string): Promise<T> {
-    const response = await this.#request(path);
-    try {
-      return (await response.json()) as T;
-    } catch {
-      throw new AtlasError("unavailable", "Atlas sent something unreadable.", response.status);
-    }
+    return readJson<T>(await this.#request(path));
   }
 
   async #request(path: string, init: RequestInit = {}): Promise<Response> {
@@ -137,6 +160,14 @@ export class AtlasApi {
     }
     if (!response.ok) throw await problem(response);
     return response;
+  }
+}
+
+async function readJson<T>(response: Response): Promise<T> {
+  try {
+    return (await response.json()) as T;
+  } catch {
+    throw new AtlasError("unavailable", "Atlas sent something unreadable.", response.status);
   }
 }
 

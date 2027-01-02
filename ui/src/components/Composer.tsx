@@ -1,13 +1,14 @@
-import { useState, type FormEvent, type KeyboardEvent } from "react";
+import { useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 
 type Props = {
   busy: boolean;
   disabled: boolean;
   onSend: (text: string) => void;
   onStop: () => void;
+  mic?: ReactNode;
 };
 
-export function Composer({ busy, disabled, onSend, onStop }: Props) {
+export function Composer({ busy, disabled, onSend, onStop, mic }: Props) {
   const [text, setText] = useState("");
   const ready = !busy && !disabled && text.trim() !== "";
 
@@ -40,6 +41,7 @@ export function Composer({ busy, disabled, onSend, onStop }: Props) {
         onChange={(e) => setText(e.target.value)}
         onKeyDown={keyDown}
       />
+      {mic}
       {busy ? (
         // key: otherwise React reuses the button, and the same click submits the form
         <button key="stop" type="button" data-testid="stop" onClick={onStop}>
