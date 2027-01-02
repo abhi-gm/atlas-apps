@@ -8,6 +8,8 @@ export type Entry = {
   text: string;
   state: "streaming" | "done" | "stopped" | "failed";
   error?: string;
+  /** A question that was said, not typed: its answer is read aloud. */
+  spoken?: boolean;
 };
 
 // An answer is text from a stranger. Raw HTML stays text (never add rehype-raw), pictures are

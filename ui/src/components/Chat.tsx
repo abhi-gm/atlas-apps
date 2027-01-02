@@ -1,10 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AtlasApi, AtlasError, type Message as Stored, type Session } from "../lib/api";
-import { newSessionId, readSession, saveSession } from "../lib/storage";
+import {
+  newSessionId,
+  PRIVACY,
+  readPrivacy,
+  readSession,
+  savePrivacy,
+  saveSession,
+} from "../lib/storage";
 import { ChatList } from "./ChatList";
 import { Composer } from "./Composer";
 import type { Entry } from "./Message";
 import { MessageList } from "./MessageList";
+import { useVoice } from "./useVoice";
 
 type Props = { token: string; onRevoked: () => void; onSignOut: () => void };
 
@@ -19,6 +27,8 @@ export function Chat({ token, onRevoked, onSignOut }: Props) {
   const [notice, setNotice] = useState("");
   const [turn, setTurn] = useState(0);
   const [listOpen, setListOpen] = useState(false);
+  const [can, setCan] = useState({ stt: false, tts: false });
+  const [privacy, setPrivacy] = useState(readPrivacy);
   // The one request allowed to change the open conversation. Anything older is ignored.
   const current = useRef<AbortController | null>(null);
 
@@ -34,14 +44,31 @@ export function Chat({ token, onRevoked, onSignOut }: Props) {
     [onRevoked],
   );
 
+  const voice = useVoice(api, explain, (text) => send(text, true));
+  const { stop: stopVoice, hush, startSpeech, clearProblem } = voice;
+
+  // Privacy switched on in another tab of this browser counts here too.
+  useEffect(() => {
+    const changed = (event: StorageEvent) => {
+      if (event.key !== PRIVACY) return;
+      const on = readPrivacy();
+      setPrivacy(on);
+      if (on) stopVoice();
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
+  }, [stopVoice]);
+
   const refresh = useCallback(() => {
     api.status().then(
-      (s) =>
+      (s) => {
+        setCan({ stt: s.capabilities.stt === true, tts: s.capabilities.tts === true });
         setStatus(
           s.capabilities.chat === false
             ? { text: "The language model isn't responding.", ok: false }
             : { text: s.model, ok: true },
-        ),
+        );
+      },
       (error) => setStatus({ text: explain(error), ok: false }),
     );
     api.sessions().then(setSessions, explain);
@@ -52,6 +79,7 @@ export function Chat({ token, onRevoked, onSignOut }: Props) {
       current.current?.abort();
       const controller = new AbortController();
       current.current = controller;
+      stopVoice();
       saveSession(id);
       setSessionId(id);
       setEntries([]);
@@ -74,7 +102,7 @@ export function Chat({ token, onRevoked, onSignOut }: Props) {
         },
       );
     },
-    [api, explain],
+    [api, explain, stopVoice],
   );
 
   useEffect(() => {
@@ -88,7 +116,7 @@ export function Chat({ token, onRevoked, onSignOut }: Props) {
   }, [open, refresh]);
 
   /** Streams an answer into the entry with this key. */
-  async function ask(question: string, key: string) {
+  async function ask(question: string, key: string, spoken: boolean) {
     current.current?.abort();
     const controller = new AbortController();
     current.current = controller;
@@ -99,12 +127,20 @@ export function Chat({ token, onRevoked, onSignOut }: Props) {
     setBusy(true);
     setNotice("");
     setTurn((n) => n + 1);
+    hush();
+    clearProblem();
+    const speech = spoken && can.tts ? startSpeech() : undefined;
     try {
       await api.chat(question, {
         sessionId,
+        mode: spoken ? "voice" : "text",
         signal: controller.signal,
-        onDelta: (piece) => update((e) => ({ text: e.text + piece })),
+        onDelta: (piece) => {
+          update((e) => ({ text: e.text + piece }));
+          speech?.feed(piece);
+        },
       });
+      speech?.finish();
       update(() => ({ state: "done" }));
     } catch (error) {
       if (controller.signal.aborted) update(() => ({ state: "stopped" }));
@@ -118,14 +154,14 @@ export function Chat({ token, onRevoked, onSignOut }: Props) {
     refresh();
   }
 
-  function send(question: string) {
+  function send(question: string, spoken = false) {
     const key = crypto.randomUUID();
     setEntries((all) => [
       ...all,
-      { key: `${key}-q`, role: "user", text: question, state: "done" },
+      { key: `${key}-q`, role: "user", text: question, state: "done", spoken },
       { key, role: "assistant", text: "", state: "streaming" },
     ]);
-    void ask(question, key);
+    void ask(question, key, spoken);
   }
 
   function retry(key: string) {
@@ -135,8 +171,20 @@ export function Chat({ token, onRevoked, onSignOut }: Props) {
     setEntries((all) =>
       all.map((e) => (e.key === key ? { ...e, text: "", state: "streaming", error: undefined } : e)),
     );
-    void ask(question.text, key);
+    if (question.spoken) voice.unlock();
+    void ask(question.text, key, question.spoken ?? false);
   }
+
+  function togglePrivacy() {
+    const on = !privacy;
+    savePrivacy(on);
+    setPrivacy(on);
+    if (on) stopVoice();
+  }
+
+  const recording = voice.phase === "recording";
+  // A question is on its way from the microphone, so nothing else may start one.
+  const listening = voice.phase !== "idle";
 
   async function remove(id: string) {
     try {
@@ -172,6 +220,9 @@ export function Chat({ token, onRevoked, onSignOut }: Props) {
         <span className={status.ok ? "status" : "status error"} data-testid="status" role="status">
           {status.text}
         </span>
+        <button data-testid="privacy" aria-pressed={privacy} onClick={togglePrivacy}>
+          Privacy
+        </button>
         <button data-testid="sign-out" onClick={onSignOut}>
           Sign out
         </button>
@@ -190,17 +241,68 @@ export function Chat({ token, onRevoked, onSignOut }: Props) {
             {notice} <button onClick={() => open(sessionId, false)}>Reload</button>
           </p>
         )}
+        {voice.problem && (
+          <p className="notice error" role="alert">
+            {voice.problem}
+          </p>
+        )}
         <MessageList
           key={sessionId}
           entries={entries}
           turn={turn}
-          onRetry={busy ? undefined : retry}
+          onRetry={busy || listening ? undefined : retry}
         />
+        {(listening || voice.speaking) && (
+          <div className="voice">
+            {recording && (
+              <>
+                <span className="recording" data-testid="recording" role="status">
+                  ● Recording
+                </span>
+                <button data-testid="mic-cancel" onClick={stopVoice}>
+                  Cancel
+                </button>
+              </>
+            )}
+            {voice.phase === "transcribing" && <span role="status">Writing it down…</span>}
+            {voice.speaking && (
+              <>
+                <span className="speaking" data-testid="speaking" role="status">
+                  Speaking
+                </span>
+                <button data-testid="hush" onClick={hush}>
+                  Hush
+                </button>
+              </>
+            )}
+          </div>
+        )}
         <Composer
           busy={busy}
-          disabled={loading}
+          disabled={loading || listening}
           onSend={send}
-          onStop={() => current.current?.abort()}
+          onStop={() => {
+            current.current?.abort();
+            hush();
+          }}
+          mic={
+            can.stt &&
+            !privacy && (
+              <button
+                type="button"
+                className={recording ? "mic live" : "mic"}
+                data-testid="mic"
+                aria-label={recording ? "Send recording" : "Talk"}
+                // While it talks the button stays usable, to make it stop.
+                disabled={
+                  !recording && !voice.speaking && (busy || loading || voice.phase !== "idle")
+                }
+                onClick={() => voice.tap(busy || loading)}
+              >
+                {recording ? "Send" : "Talk"}
+              </button>
+            )
+          }
         />
       </main>
     </div>

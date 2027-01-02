@@ -118,6 +118,20 @@ main { grid-area: main; display: flex; flex-direction: column; }
 }
 .composer textarea { flex: 1; min-width: 0; resize: none; max-height: 30dvh; field-sizing: content; }
 
+.voice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border-top: 1px solid var(--line);
+}
+.recording { color: var(--red); font-weight: 600; }
+.speaking { color: var(--cyan); }
+.mic { min-width: 4.5rem; min-height: 3.5rem; border-radius: 2rem; touch-action: manipulation; }
+.mic.live { border-color: var(--red); color: var(--red); }
+header button[aria-pressed="true"] { border-color: var(--red); color: var(--red); }
+
 @media (max-width: 700px) {
   .app { grid-template: "header" auto "main" minmax(0, 1fr) / minmax(0, 1fr); }
   .toggle { display: block; }
